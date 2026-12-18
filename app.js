@@ -70,7 +70,7 @@ function route() {
   if (bm) { const code = decodeURIComponent(bm[1]); const b = books.find(x => x.code === code); if (b) openBook(b.id); v = 'search' }
   if (!VIEWS.includes(v) || (v === 'mine' && !me) || (['lend', 'add', 'labels', 'admin'].includes(v) && !staff)) v = 'search';
   for (const s of VIEWS) $('v-' + s).hidden = s !== v;
-  for (const a of document.querySelectorAll('#tabs a')) a.classList.toggle('on', a.dataset.v === v);
+  for (const a of document.querySelectorAll('#tabs a,#bnav a')) a.classList.toggle('on', a.dataset.v === v);
   if (v === 'labels') drawPreview();
 }
 addEventListener('hashchange', route);
@@ -205,8 +205,8 @@ function openBook(id) {
     const a = e.target.dataset.a; if (!a) return;
     if (a === 'close') closeMd();
     if (a === 'login') { closeMd(); openLogin() }
-    if (a === 'borrow') { await borrow(b.id); openBook(b.id) }
-    if (a === 'return') { await giveBack(b.id); openBook(b.id) }
+    if (a === 'borrow') { if (!await borrow(b.id)) openBook(b.id) }
+    if (a === 'return') { if (!await giveBack(b.id)) openBook(b.id) }
     if (a === 'reserve') { await reserve(b.id); openBook(b.id) }
     if (a === 'unres') { await cancelRes(res); openBook(b.id) }
     if (a === 'lend') { closeMd(); location.hash = '#lend'; selectBook(b.id) }
@@ -221,6 +221,32 @@ function openBook(id) {
 
 /* ---------- student actions ---------- */
 function needProfile() { if (!profile?.name) { openProfile(true); return true } return false }
+/* ---------- やった感の画面 ---------- */
+const recentReturns = new Set();
+const WD = '日月火水木金土';
+const jdw = s => { if (!s) return ''; const d = new Date(s + 'T00:00'); return jd(s) + '（' + WD[d.getDay()] + '）' };
+function celebrate(kind, b, o = {}) {
+  b = b || {}; const sk = shelfKey(b.shelf);
+  const burst = Array.from({ length: 10 }, (_, i) => `<i style="--a:${i * 36}deg;background:${COLORS[(i * 5) % COLORS.length]}"></i>`).join('');
+  const where = sk ? `<div class="putback"><p class="pb1">${kind === 'return' ? '本を<b>もとの場所</b>に戻してください' : '読み終わったら、ここに戻してね'}</p><p class="pb2">棚<b>${esc(sk)}</b></p><div class="smapw"><div class="smap sm">${mapHTML({ active: sk })}</div></div></div>`
+    : `<div class="putback"><p class="pb1">${kind === 'return' ? '本を<b>もとの場所</b>に戻してください' : '読み終わったら、もとの場所に戻してね'}</p>${b.shelf ? `<p class="pb2">${esc(b.shelf)}</p>` : ''}</div>`;
+  const head = kind === 'borrow'
+    ? `<div class="stamp"><div class="burst">${burst}</div><span>借りました</span></div><h3>${esc(b.title || '')}</h3>
+       <p class="duebig">返却期限<b>${esc(jdw(o.due))}</b></p>
+       <p class="note">返すときは、このサイトの「マイページ」か本のページで<b>「返す」</b>を押してから、棚に戻してください。</p>`
+    : `<div class="stamp ret"><div class="burst">${burst}</div><span>返却済み</span></div><h3>${esc(b.title || '')}</h3>
+       ${o.next ? '<p class="note"><b>この本は予約している人がいます。</b>棚に戻すと、その人が借りに来ます。</p>' : ''}`;
+  showMd(`<div class="done">${head}${kind === 'return' ? where : ''}
+    <div class="btns">${kind === 'return' ? `<button class="acc" data-c="placed">棚に戻しました</button>` : `<button class="acc" data-c="mine">マイページを見る</button>`}<button class="ghost" data-c="close">閉じる</button></div>
+    ${kind === 'borrow' ? where : ''}</div>`, 'cele');
+  try { navigator.vibrate?.(kind === 'borrow' ? [30, 40, 30] : 40) } catch (e) { }
+  $('md').onclick = e => {
+    const c = e.target.dataset.c; if (!c) return;
+    closeMd();
+    if (c === 'mine') location.hash = '#mine';
+    if (c === 'placed') toast('ありがとう！またどうぞ');
+  };
+}
 async function borrow(id) {
   if (!me || needProfile()) return;
   const due = plus(LOAN_DAYS);
@@ -234,8 +260,9 @@ async function borrow(id) {
       tx.set(fb.doc(fb.collection(fs, 'loans')), { bookId: id, title: b.title, code: b.code || '', uid: me.uid, name: profile.name, klass: profile.klass || '', out: today(), due, returned: '', at: Date.now(), by: 'self' });
     });
     const r = myResFor(id); if (r) await fb.updateDoc(fb.doc(fs, 'reservations', r.id), { state: 'done' }).catch(() => { });
-    toast(`借りました。返却期限は${jd(due)}です`);
-  } catch (e) { toast(e.message === 'taken' ? 'ほかの人が先に借りたか、取り置き中です' : '借りられませんでした') }
+    celebrate('borrow', books.find(x => x.id === id), { due });
+    return true;
+  } catch (e) { toast(e.message === 'taken' ? 'ほかの人が先に借りたか、取り置き中です' : '借りられませんでした'); return false }
 }
 async function nextReserver(bookId) {
   const s = await fb.getDocs(fb.query(fb.collection(fs, 'reservations'), fb.where('bookId', '==', bookId)));
@@ -252,8 +279,10 @@ async function giveBack(id, loanOverride) {
       if (loan) tx.update(fb.doc(fs, 'loans', loan.id), { returned: today() });
       if (next) tx.update(fb.doc(fs, 'reservations', next.id), { state: 'ready', readyUntil: until });
     });
-    toast(next ? '返しました。予約している人のために取り置きになります' : '返しました。ありがとう！');
-  } catch (e) { toast('返却できませんでした') }
+    if (loanOverride) toast(next ? '返却しました。予約している人のための取り置きになります' : '返却しました');
+    else { recentReturns.add(id); celebrate('return', books.find(x => x.id === id), { next: !!next }) }
+    return true;
+  } catch (e) { toast('返却できませんでした'); return false }
 }
 async function reserve(id) {
   if (!me || needProfile()) return;
@@ -281,12 +310,13 @@ async function cancelRes(r) {
 /* ---------- my page ---------- */
 function renderMine() {
   if (!me) return;
-  const t = today(), open = myLoans.filter(l => !l.returned).sort((a, b) => a.due.localeCompare(b.due));
-  $('myLoans').innerHTML = open.length ? open.map(l => { const b = books.find(x => x.id === l.bookId) || { title: l.title }; return `<div class="bookrow">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small class="${l.due < t ? 'late' : ''}">${l.due < t ? '期限切れ・' : ''}${jd(l.due)}までに返してね</small></div><button class="ghost" data-ret="${esc(l.bookId)}">返す</button></div>` }).join('') : '<p class="note">いま借りている本はありません</p>';
+  const t = today(), open = myLoans.filter(l => !l.returned || (l.returned === t && recentReturns.has(l.bookId))).sort((a, b) => !!a.returned - !!b.returned || a.due.localeCompare(b.due));
+  $('myLoans').innerHTML = open.length ? open.map(l => { const b = books.find(x => x.id === l.bookId) || { title: l.title }; if (l.returned) return `<div class="bookrow gone">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small><span class="badge ok">返却済み</span> ${b.shelf ? esc(b.shelf) + ' に戻してね' : 'もとの場所に戻してね'}</small></div></div>`;
+    return `<div class="bookrow">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small class="${l.due < t ? 'late' : ''}">${l.due < t ? '期限切れ・' : ''}${jdw(l.due)}までに返してね${b.shelf ? '　·　' + esc(b.shelf) : ''}</small></div><button class="acc" data-ret="${esc(l.bookId)}">返す</button></div>` }).join('') : '<p class="note">いま借りている本はありません</p>';
   const rs = myRes.filter(r => r.state === 'waiting' || r.state === 'ready');
   $('myRes').innerHTML = rs.length ? rs.map(r => { const pos = queueOf(r.bookId).findIndex(x => x.id === r.id) + 1; const b = books.find(x => x.id === r.bookId) || { title: r.title }; return `<div class="bookrow">${cover(b, 'mini')}<div class="info"><b>${esc(r.title)}</b><small>${r.state === 'ready' ? `<span class="badge">借りられます</span> ${jdt(r.readyUntil)}まで取り置き中` : `${pos || '?'}番目に待っています`}</small></div>${r.state === 'ready' ? `<button class="acc" data-bor="${esc(r.bookId)}">借りる</button>` : ''}<button class="ghost" data-cres="${esc(r.id)}">やめる</button></div>` }).join('') : '<p class="note">予約している本はありません。貸出中の本は、本のページから予約できます。</p>';
   const h = myLoans.filter(l => l.returned).sort((a, b) => b.at - a.at).slice(0, 50);
-  $('myHist').innerHTML = h.length ? h.map(l => `<li><span><b>${esc(l.title)}</b></span><span class="who">${esc(jd(l.out))}〜${esc(jd(l.returned))}</span></li>`).join('') : '<li class="who">まだありません</li>';
+  $('myHist').innerHTML = h.length ? h.map(l => `<li><span><b>${esc(l.title)}</b> <span class="badge ok">返却済み</span></span><span class="who">${esc(jd(l.out))}〜${esc(jd(l.returned))}</span></li>`).join('') : '<li class="who">まだありません</li>';
 }
 $('v-mine').addEventListener('click', async e => {
   const d = e.target.dataset;
@@ -497,6 +527,8 @@ function closeCam() { clearTimeout(camLoop); try { zxReader?.reset() } catch (e)
 $('camClose').onclick = closeCam;
 $('camPhoto').onclick = () => { $('cam').value = ''; $('cam').click() };
 $('qrBtn').onclick = () => openCam('open');
+$('bQr').onclick = () => openCam('open');
+$('bMine').addEventListener('click', e => { if (!me) { e.preventDefault(); openLogin() } });
 $('lscan').onclick = () => openCam('lq');
 async function readCodes(file) {
   const url = URL.createObjectURL(file);
@@ -720,6 +752,7 @@ async function boot() {
   fb = { ...a, ...f };
   const fa = app.initializeApp(firebaseConfig);
   auth = a.getAuth(fa); fs = f.getFirestore(fa);
+  a.setPersistence(auth, a.browserLocalPersistence).catch(() => { });   // 一度ログインしたら、同じ端末ではログインしたまま
   fb.onSnapshot(fb.collection(fs, 'books'), s => { books = s.docs.map(d => ({ id: d.id, ...d.data() })); banner(''); renderAll(); if (location.hash.startsWith('#book-')) route() }, () => banner('本の一覧を読み込めませんでした。'));
   fb.onAuthStateChanged(auth, async u => {
     clearSubs(); me = u; profile = null; staff = false; admin = false; myLoans = []; myRes = []; loans = []; allRes = []; users = {}; staffEmails = [];
@@ -745,3 +778,4 @@ async function boot() {
 }
 renderAcct();
 boot().catch(e => banner('読み込みに失敗しました：' + (e.message || e)));
+if (location.hostname === 'localhost') window.__cele = (k, i) => celebrate(k, books[i], { due: plus(LOAN_DAYS), next: false });
