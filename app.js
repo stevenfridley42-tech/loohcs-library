@@ -646,10 +646,11 @@ async function setStaff(list) { try { await fb.setDoc(fb.doc(fs, 'config', 'staf
 $('staffAdd').onclick = () => { const e = $('staffEmail').value.trim().toLowerCase(); if (!e || !e.includes('@')) return; if (!staffEmails.includes(e)) setStaff([...staffEmails, e]); $('staffEmail').value = '' };
 $('staffList').addEventListener('click', e => { const x = e.target.dataset.rm; if (x) setStaff(staffEmails.filter(y => y !== x)) });
 $('impBtn').onclick = () => { $('impIn').value = ''; $('impIn').click() };
-$('impIn').addEventListener('change', async () => {
-  const f = $('impIn').files[0]; if (!f) return;
-  try {
-    const c = JSON.parse(await f.text()), list = (c.books || []).filter(b => b && b.title), have = new Set(books.map(b => b.code)), add = list.filter(b => !have.has(b.code));
+$('impIn').addEventListener('change', async () => { const f = $('impIn').files[0]; if (!f) return; try { await importCatalog(JSON.parse(await f.text())) } catch (e) { $('impNote').textContent = '取り込めませんでした：' + (e.message || e) } });
+$('impSite').onclick = async () => { try { await importCatalog(await (await fetch('catalog.json', { cache: 'no-store' })).json()) } catch (e) { $('impNote').textContent = '取り込めませんでした：' + (e.message || e) } };
+async function importCatalog(c) {
+  {
+    const list = (c.books || []).filter(b => b && b.title), have = new Set(books.map(b => b.code)), add = list.filter(b => !have.has(b.code));
     $('impNote').textContent = `取り込み中… 0/${add.length}`;
     for (let i = 0; i < add.length; i += 400) {
       const bt = fb.writeBatch(fs);
@@ -657,8 +658,8 @@ $('impIn').addEventListener('change', async () => {
       await bt.commit(); $('impNote').textContent = `取り込み中… ${Math.min(i + 400, add.length)}/${add.length}`;
     }
     $('impNote').textContent = `${add.length}冊を取り込みました（${list.length - add.length}冊は同じ番号があったのでとばしました）`;
-  } catch (e) { $('impNote').textContent = '取り込めませんでした：' + (e.message || e) }
-});
+  }
+}
 $('expBtn').onclick = () => {
   const out = { updated: today(), books: lbBooks().map(b => ({ code: b.code, title: b.title, author: b.author || '', publisher: b.publisher || '', genres: gensOf(b), shelf: b.shelf || '', year: b.year || '', note: b.note || '' })) };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' })); a.download = `loohcs-books_${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
