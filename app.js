@@ -1,5 +1,5 @@
 // Loohcs図書（Firebase版）
-import { firebaseConfig, ADMINS, SITE_URL, LOAN_DAYS, HOLD_DAYS } from './config.js';
+import { firebaseConfig, ADMINS, SITE_URL, LOAN_DAYS, HOLD_DAYS } from './config.js?v=4';
 
 const V = '13.4.0';
 const $ = id => document.getElementById(id);
@@ -87,9 +87,16 @@ function status(b) {
 
 /* ---------- search view ---------- */
 function stats() {
-  const out = books.filter(b => b.status === 'out');
-  const late = out.filter(b => b.due && b.due < today()).length;
-  $('stat').innerHTML = `<span><strong>${books.length}</strong>蔵書（冊）</span><span><strong>${out.length}</strong>貸出中</span>` + (staff ? `<span class="${late ? 'bad' : ''}"><strong>${late}</strong>期限切れ</span>` : '');
+  // 全体の数は出さず、ログインした本人の数だけ
+  let h = `<span><strong>${books.length}</strong>蔵書（冊）</span>`;
+  if (me) {
+    const t = today(), mine = myLoans.filter(l => !l.returned), late = mine.filter(l => l.due < t).length;
+    const rs = myRes.filter(r => r.state === 'waiting' || r.state === 'ready'), ready = rs.filter(r => r.state === 'ready').length;
+    h += `<a href="#mine"><strong>${mine.length}</strong>借りている本</a><a href="#mine" class="${late ? 'bad' : ''}"><strong>${late}</strong>期限切れ</a><a href="#mine" class="${ready ? 'bad' : ''}"><strong>${rs.length}</strong>予約${ready ? '（' + ready + '冊 借りられます）' : ''}</a>`;
+    const msg = [late ? `返却期限を過ぎた本が<b>${late}冊</b>あります。返して、もとの棚に戻してください。` : '', ready ? `予約した本が<b>${ready}冊</b>借りられるようになりました。取り置きの期限までに借りてください。` : ''].filter(Boolean);
+    $('notice').innerHTML = msg.length ? `<a href="#mine" class="notice">${msg.join('<br>')}<span>マイページへ ›</span></a>` : '';
+  } else $('notice').innerHTML = '';
+  $('stat').innerHTML = h;
 }
 function customGenres() { return [...new Set(books.flatMap(gensOf).filter(g => g && !GROUP_OF[g]))].sort((a, b) => a.localeCompare(b, 'ja')) }
 function tree() { const c = customGenres(); return c.length ? [...GENRE_TREE, [CUSTOM, c]] : GENRE_TREE }
@@ -309,7 +316,7 @@ async function cancelRes(r) {
 
 /* ---------- my page ---------- */
 function renderMine() {
-  if (!me) return;
+  stats(); if (!me) return;
   const t = today(), open = myLoans.filter(l => !l.returned || (l.returned === t && recentReturns.has(l.bookId))).sort((a, b) => !!a.returned - !!b.returned || a.due.localeCompare(b.due));
   $('myLoans').innerHTML = open.length ? open.map(l => { const b = books.find(x => x.id === l.bookId) || { title: l.title }; if (l.returned) return `<div class="bookrow gone">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small><span class="badge ok">返却済み</span> ${b.shelf ? esc(b.shelf) + ' に戻してね' : 'もとの場所に戻してね'}</small></div></div>`;
     return `<div class="bookrow">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small class="${l.due < t ? 'late' : ''}">${l.due < t ? '期限切れ・' : ''}${jdw(l.due)}までに返してね${b.shelf ? '　·　' + esc(b.shelf) : ''}</small></div><button class="acc" data-ret="${esc(l.bookId)}">返す</button></div>` }).join('') : '<p class="note">いま借りている本はありません</p>';
