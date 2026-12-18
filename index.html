@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loohcs図書</title>
+<meta name="description" content="Loohcs図書：学校の本をさがす・借りる・返す・予約する図書館システム">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;700;900&family=Noto+Sans+JP:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div class="acct" id="acct"><button type="button" id="loginBtn">ログイン</button></div>
+  <div class="wrap hd">
+    <div>
+      <h1 class="logo"><span class="lt">Loohcs</span><span class="jp">図書</span></h1>
+      <p class="tag">学校の本をさがす・借りる・返す・予約する</p>
+      <p id="stat">読み込み中…</p>
+    </div>
+    <div class="shelf" id="shelf" aria-hidden="true"></div>
+  </div>
+  <nav class="wrap" id="tabs">
+    <a href="#search" data-v="search">本をさがす</a>
+    <a href="#mine" data-v="mine" class="user">マイページ</a>
+    <a href="#lend" data-v="lend" class="staff">貸出・返却</a>
+    <a href="#add" data-v="add" class="staff">本を登録</a>
+    <a href="#labels" data-v="labels" class="staff">ラベル作成</a>
+    <a href="#admin" data-v="admin" class="staff">管理</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <div id="banner"></div>
+
+  <!-- 本をさがす -->
+  <section id="v-search">
+    <div class="bar">
+      <input id="q" type="search" placeholder="題名・著者・出版社・番号でさがす" aria-label="本をさがす">
+      <select id="fGenre" aria-label="ジャンル"><option value="">すべてのジャンル</option></select>
+      <select id="fAvail" aria-label="貸出状況">
+        <option value="">貸出中もふくむ</option>
+        <option value="in">いま借りられる本</option>
+        <option value="out">貸出中の本</option>
+      </select>
+    </div>
+    <div class="chips" id="chips" role="group" aria-label="ジャンルでさがす"></div>
+    <div class="shelfhd">
+      <button type="button" class="ghost" id="mapBtn" aria-expanded="false">棚マップで探す</button>
+      <button type="button" class="ghost" id="qrBtn">QRで本をひらく</button>
+      <span id="shelfPill"></span>
+    </div>
+    <div class="shelfbox" id="mapBox" hidden>
+      <p>本棚の配置図です。左の A〜E と上の 1〜16 を組み合わせたのが棚番号（例：D-2）。棚を押すと、そこにある本だけが出ます。数字はその棚の冊数です。</p>
+      <div class="smapw"><div class="smap" id="smap"></div></div>
+    </div>
+    <p id="count"></p>
+    <div id="grid" class="grid"></div>
+    <button id="more" class="ghost" hidden>もっと見る</button>
+  </section>
+
+  <!-- マイページ -->
+  <section id="v-mine" class="mine" hidden>
+    <div class="cols">
+      <div class="panel">
+        <h2>借りている本</h2>
+        <div id="myLoans"></div>
+      </div>
+      <div class="panel">
+        <h2>予約している本</h2>
+        <div id="myRes"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>わたしの情報</h2>
+      <p class="note" style="margin-top:0">貸出の記録に使います。係の人だけが見られます。</p>
+      <form id="pf" class="fgrid" autocomplete="off">
+        <label>名前 *<input id="pName" required></label>
+        <label>クラス・番号<input id="pKlass" placeholder="例：3年2組 15番"></label>
+        <div class="btns full" style="margin-top:0"><button type="submit" class="acc">保存する</button></div>
+      </form>
+      <h2 class="sub">これまでに借りた本</h2>
+      <ul class="ol" id="myHist"></ul>
+    </div>
+  </section>
+
+  <!-- 貸出・返却（係） -->
+  <section id="v-lend" hidden>
+    <div class="cols">
+      <div class="panel">
+        <h2>本を選ぶ</h2>
+        <div class="row">
+          <input id="lq" placeholder="蔵書番号・題名" aria-label="貸出・返却する本">
+          <button id="lscan" class="ghost" type="button">QRで読む</button>
+        </div>
+        <p class="note">蔵書番号を入れてEnter。QRラベルはリーダーかカメラで読めます。</p>
+        <div id="lhits"></div>
+        <div id="lsel"></div>
+      </div>
+      <div class="panel">
+        <h2>いま貸出中 <span id="nout"></span></h2>
+        <ul class="ol" id="outlist"></ul>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>貸出の記録</h2>
+      <input id="hq" type="search" placeholder="名前・クラス・題名でしぼりこみ" aria-label="記録をしぼりこむ" style="margin-bottom:10px">
+      <div class="scroll"><table class="stack">
+        <thead><tr><th>貸出日</th><th>本</th><th>借りた人</th><th>クラス</th><th>返却期限</th><th>返却日</th><th>方法</th></tr></thead>
+        <tbody id="hist"></tbody>
+      </table></div>
+    </div>
+  </section>
+
+  <!-- 本を登録（係） -->
+  <section id="v-add" hidden>
+    <form id="bf" class="panel" autocomplete="off">
+      <h2 id="bfTitle">本を登録する</h2>
+      <div class="fgrid">
+        <label class="full">題名 *<input id="fTitle" required></label>
+        <label>著者<input id="fAuthor"></label>
+        <label>出版社<input id="fPub"></label>
+        <div class="full"><b style="font-size:14px">ジャンル</b> <small class="note">いくつでも選べます。もう一度押すと外れます</small>
+          <div id="gPick" class="gpick"></div>
+          <div class="row" style="margin-top:8px"><input id="fNewGenre" placeholder="一覧にないジャンルを作る（例：鉄道）" aria-label="新しいジャンル"><button type="button" class="ghost" id="addGenre">追加</button></div>
+        </div>
+        <label>置き場所（棚番号） <small>例：棚B-3。下の「棚マップから選ぶ」でも入れられます</small><input id="fShelf"></label>
+        <div class="full"><button type="button" class="ghost" id="fMapBtn" aria-expanded="false">棚マップから選ぶ</button>
+          <div class="shelfbox" id="fMapBox" hidden style="margin-top:10px"><div class="smapw"><div class="smap" id="fsmap"></div></div></div></div>
+        <label>出版年<input id="fYear" inputmode="numeric"></label>
+        <label>蔵書番号 <small>空なら自動でつけます</small><input id="fCode"></label>
+        <label class="full">メモ <small>係だけが見られます</small><textarea id="fNote" rows="2"></textarea></label>
+        <div class="full">
+          <b style="font-size:14px">写真</b> <small class="note">表紙など4枚まで。黄色の枠の1枚目が一覧の表紙になります</small>
+          <div class="ph" id="fPhotos"></div>
+          <button type="button" class="ghost" id="fPhotoBtn" style="margin-top:8px">写真を追加</button>
+        </div>
+      </div>
+      <div class="btns">
+        <button type="submit" class="acc" id="fSave">登録する</button>
+        <button type="button" class="ghost" id="fCancel" hidden>編集をやめる</button>
+      </div>
+    </form>
+    <div class="panel">
+      <h2>最近登録した本</h2>
+      <ul class="ol" id="recent"></ul>
+    </div>
+  </section>
+
+  <!-- ラベル作成（係） -->
+  <section id="v-labels" hidden>
+    <div class="cols">
+      <div class="panel">
+        <h2>1. 印刷する本を選ぶ</h2>
+        <div class="btns" style="margin-top:0">
+          <button type="button" class="ghost" id="selNew">ラベル未印刷の本をすべて選ぶ</button>
+          <button type="button" class="ghost" id="selNone">選択を外す</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <input id="rFrom" placeholder="蔵書番号 から" inputmode="numeric" aria-label="蔵書番号 から">
+          <input id="rTo" placeholder="まで" inputmode="numeric" aria-label="蔵書番号 まで">
+          <button type="button" class="ghost" id="selRange">範囲で選ぶ</button>
+        </div>
+        <input id="lbq" type="search" placeholder="題名・番号でしぼりこみ" aria-label="ラベルにする本をしぼりこむ" style="margin-top:10px">
+        <p class="note" id="lbCount"></p>
+        <div id="lbList" class="lblist"></div>
+      </div>
+      <div class="panel">
+        <h2>2. 用紙と印刷位置</h2>
+        <div class="fgrid">
+          <label class="full">ラベル用紙 <small>買ったシールの面数と寸法に合うものを選んでください</small><select id="sheet"></select></label>
+          <label>学校名 <small>ラベルに入ります</small><input id="school"></label>
+          <label>何枚目のラベルから <small>使いかけの用紙用</small><input id="startAt" type="number" min="1" value="1"></label>
+          <details class="full"><summary>寸法を自分で入れる・位置を微調整する</summary>
+            <p class="note">シールの袋に書いてある寸法（mm）を入れます。試し刷りがずれたら「右へ」「下へ」で調整（マイナスで左・上）。</p>
+            <div class="fgrid">
+              <label>列の数<input id="sC" type="number" min="1"></label>
+              <label>段の数<input id="sR" type="number" min="1"></label>
+              <label>ラベルの幅 mm<input id="sW" type="number" step="0.1"></label>
+              <label>ラベルの高さ mm<input id="sH" type="number" step="0.1"></label>
+              <label>横のすき間 mm<input id="sGX" type="number" step="0.1"></label>
+              <label>縦のすき間 mm<input id="sGY" type="number" step="0.1"></label>
+              <label>右へずらす mm<input id="sOX" type="number" step="0.5" value="0"></label>
+              <label>下へずらす mm<input id="sOY" type="number" step="0.5" value="0"></label>
+            </div>
+          </details>
+        </div>
+        <h2 class="sub">3. 確認してPDFを作る</h2>
+        <canvas id="prev" width="420" height="594" aria-label="1ページ目の見本"></canvas>
+        <p class="note" id="prevNote"></p>
+        <div class="btns">
+          <button type="button" class="acc" id="mkPdf">PDFを作る</button>
+          <button type="button" class="ghost" id="markDone" disabled>印刷できたので「印刷済み」にする</button>
+        </div>
+        <p class="note">QRコードをスマホのカメラで読むと、このサイトのその本のページが開きます。PDFは倍率「実際のサイズ（100%）」で印刷してください。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 管理（係） -->
+  <section id="v-admin" hidden>
+    <div class="cols">
+      <div class="panel staffbox">
+        <h2>係のメンバー</h2>
+        <p class="note" style="margin-top:0">ここに入れたメールアドレスでログインした人は、本の登録・貸出管理ができます（Googleアカウント、または確認済みのメールアドレスのみ）。</p>
+        <ul class="ol" id="staffList"></ul>
+        <div class="row" style="margin-top:10px"><input id="staffEmail" type="email" placeholder="係にする人のメールアドレス" aria-label="係にする人のメールアドレス"><button type="button" class="ghost" id="staffAdd">追加</button></div>
+        <p class="note" id="staffNote"></p>
+      </div>
+      <div class="panel">
+        <h2>データの取り込み・書き出し</h2>
+        <p class="note" style="margin-top:0">前の Loohcs図書（claude.ai 版）から書き出した catalog.json を取り込めます。同じ蔵書番号の本はとばします。</p>
+        <div class="btns" style="margin-top:0">
+          <button type="button" class="ghost" id="impBtn">catalog.json を取り込む</button>
+          <button type="button" class="ghost" id="expBtn">すべての本を書き出す</button>
+        </div>
+        <p class="note" id="impNote"></p>
+        <h2 class="sub">予約の一覧</h2>
+        <ul class="ol" id="resList"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="phIn" accept="image/*" hidden>
+<input type="file" id="impIn" accept=".json,application/json" hidden>
+<div class="ov" id="ov" hidden><div class="md" id="md" role="dialog" aria-modal="true"></div></div>
+<div class="cam" id="camBox" hidden>
+  <div class="frame"><video id="video" playsinline muted></video></div>
+  <p id="camMsg">本のQRラベルをわくの中に写してください</p>
+  <div class="btns" style="margin:0">
+    <button type="button" class="ghost" id="camPhoto" style="color:#fff;border-color:#555">写真を撮って読む</button>
+    <button type="button" id="camClose" style="background:#fff;color:#000">閉じる</button>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
