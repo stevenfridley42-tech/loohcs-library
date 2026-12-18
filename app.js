@@ -1,5 +1,5 @@
 // Loohcs図書（Firebase版）
-import { firebaseConfig, ADMINS, SITE_URL, LOAN_DAYS, HOLD_DAYS } from './config.js?v=4';
+import { firebaseConfig, ADMINS, SITE_URL, LOAN_DAYS, HOLD_DAYS } from './config.js?v=5';
 
 const V = '13.4.0';
 const $ = id => document.getElementById(id);
@@ -117,7 +117,7 @@ function filtered() {
   const gm = b => !g || (g.startsWith('g:') ? gensOf(b).some(x => groupOf(x) === g.slice(2)) : gensOf(b).includes(g));
   const am = b => !a || (a === 'in' ? isAvail(b) : !isAvail(b));
   return books.filter(b => gm(b) && am(b) && (!shelfSel || shelfKey(b.shelf) === shelfSel) &&
-    (!q || norm([b.title, b.author, b.publisher, b.code, b.shelf, ...gensOf(b)].join(' ')).includes(q)))
+    (!q || norm([b.title, b.author, b.publisher, b.code, b.shelf].join(' ')).includes(q)))
     .sort((x, y) => String(x.title).localeCompare(String(y.title), 'ja'));
 }
 function cover(b, cls = 'cv') {
