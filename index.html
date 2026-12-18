@@ -74,10 +74,9 @@
     </div>
     <div class="panel">
       <h2>わたしの情報</h2>
-      <p class="note" style="margin-top:0">貸出の記録に使います。係の人だけが見られます。</p>
+      <p class="note" style="margin-top:0">貸出の記録に使います。名前は係の人だけが見られます。</p>
       <form id="pf" class="fgrid" autocomplete="off">
         <label>名前 *<input id="pName" required></label>
-        <label>クラス・番号<input id="pKlass" placeholder="例：3年2組 15番"></label>
         <div class="btns full" style="margin-top:0"><button type="submit" class="acc">保存する</button></div>
       </form>
       <h2 class="sub">これまでに借りた本</h2>
@@ -219,6 +218,22 @@
         <h2 class="sub">予約の一覧</h2>
         <ul class="ol" id="resList"></ul>
       </div>
+    </div>
+    <div class="panel">
+      <h2>利用者ごとの貸出 <span id="uCount" class="who"></span></h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="uq" type="search" placeholder="名前・メールでしぼりこみ" aria-label="利用者をしぼりこむ">
+        <select id="uSort" aria-label="並べかえ"><option value="now">いま借りている冊数が多い順</option><option value="late">期限切れがある人から</option><option value="total">これまでに借りた冊数が多い順</option><option value="name">名前順</option></select>
+      </div>
+      <div class="scroll"><table class="stack">
+        <thead><tr><th>名前</th><th>メール</th><th>いま借りている</th><th>期限切れ</th><th>これまで</th><th>予約</th><th>最後に借りた日</th></tr></thead>
+        <tbody id="uTable"></tbody>
+      </table></div>
+      <p class="note">名前を押すと、その人が借りている本と記録が出ます。「係が貸出」は係が名前を入力して貸した分です。</p>
+    </div>
+    <div class="panel">
+      <h2>よく借りられている本</h2>
+      <ol class="ol rank" id="topBooks"></ol>
     </div>
   </section>
 </main>

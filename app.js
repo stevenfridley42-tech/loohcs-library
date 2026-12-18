@@ -294,18 +294,18 @@ $('v-mine').addEventListener('click', async e => {
   if (d.bor) await borrow(d.bor);
   if (d.cres) await cancelRes(myRes.find(r => r.id === d.cres));
 });
-$('pf').addEventListener('submit', async e => { e.preventDefault(); await saveProfile($('pName').value, $('pKlass').value) });
-async function saveProfile(name, klass) {
-  name = name.trim(); klass = klass.trim(); if (!name) { toast('名前を入れてください'); return false }
+$('pf').addEventListener('submit', async e => { e.preventDefault(); await saveProfile($('pName').value) });
+async function saveProfile(name, klass = '') {
+  name = name.trim(); if (!name) { toast('名前を入れてください'); return false }
   try { await fb.setDoc(fb.doc(fs, 'users', me.uid), { name, klass, email: me.email || '' }, { merge: true }); profile = { name, klass }; toast('保存しました'); renderAcct(); return true }
   catch (e) { toast('保存できませんでした'); return false }
 }
 function openProfile(required) {
-  showMd(`<h3>${required ? 'はじめに名前を教えてください' : 'わたしの情報'}</h3><p class="note" style="margin-top:0">貸出の記録に使います。係の人だけが見られます。</p>
-    <form id="pf2" class="fgrid" autocomplete="off"><label>名前 *<input id="p2Name" required value="${esc(profile?.name || '')}"></label><label>クラス・番号<input id="p2Klass" placeholder="例：3年2組 15番" value="${esc(profile?.klass || '')}"></label>
+  showMd(`<h3>${required ? 'はじめに名前を教えてください' : 'わたしの情報'}</h3><p class="note" style="margin-top:0">貸出の記録に使います。名前は係の人だけが見られます。</p>
+    <form id="pf2" class="fgrid" autocomplete="off"><label>名前 *<input id="p2Name" required value="${esc(profile?.name || '')}"></label>
     <div class="btns" style="margin-top:4px"><button class="acc" type="submit">保存する</button>${required ? '' : '<button type="button" class="ghost" id="p2x">閉じる</button>'}</div></form>`, 'form');
   if (required) $('md').dataset.lock = '1';
-  $('pf2').onsubmit = async e => { e.preventDefault(); if (await saveProfile($('p2Name').value, $('p2Klass').value)) closeMd() };
+  $('pf2').onsubmit = async e => { e.preventDefault(); if (await saveProfile($('p2Name').value)) closeMd() };
   $('p2x')?.addEventListener('click', closeMd);
 }
 
@@ -316,12 +316,13 @@ function renderAcct() {
   $('logoutBtn')?.addEventListener('click', () => fb.signOut(auth));
   document.body.classList.toggle('isUser', !!me);
   document.body.classList.toggle('isStaff', staff);
-  if (profile) { $('pName').value = profile.name || ''; $('pKlass').value = profile.klass || '' }
+  if (profile) { $('pName').value = profile.name || ''}
 }
 const AUTH_ERR = { 'auth/invalid-credential': 'メールアドレスかパスワードがちがいます', 'auth/wrong-password': 'パスワードがちがいます', 'auth/user-not-found': 'そのメールアドレスは登録されていません', 'auth/email-already-in-use': 'そのメールアドレスはもう登録されています。ログインしてください', 'auth/weak-password': 'パスワードは6文字以上にしてください', 'auth/invalid-email': 'メールアドレスの形がちがいます', 'auth/popup-closed-by-user': 'ログインの画面が閉じられました', 'auth/too-many-requests': '何度もまちがえたので、しばらく待ってからためしてください' };
-function openLogin() {
+const WELCOME = 'loohcs-welcomed';
+function openLogin(welcome) {
   if (!auth) { toast('準備中です（Firebase の設定がまだです）'); return }
-  showMd(`<h3>ログイン</h3>
+  showMd(`${welcome ? `<p class="hello"><span class="lt">Loohcs</span><span class="jp">図書</span>へようこそ</p><p class="lead">Loohcs生で本を借りたい方は、ログインして貸し借りをしてください。<br><small>本をさがすだけなら、ログインしなくても使えます。</small></p>` : ''}<h3>ログイン</h3>
     <button type="button" class="gbtn" id="gLogin">Googleでログイン</button>
     <div class="or">または メールアドレスで</div>
     <form id="lf2" class="fgrid" autocomplete="on">
@@ -330,7 +331,9 @@ function openLogin() {
       <div class="btns" style="margin-top:4px"><button class="acc" type="submit">ログイン</button><button type="button" class="ghost" id="lSignup">新しく登録する</button></div>
     </form>
     <button type="button" class="linkbtn" id="lReset">パスワードを忘れた</button>
-    <p class="err" id="lErr"></p>`, 'form');
+    <p class="err" id="lErr"></p>${welcome ? '<button type="button" class="ghost" id="lSkip" style="width:100%;margin-top:6px">ログインせずに本を見る</button>' : ''}`, 'form');
+  try { localStorage.setItem(WELCOME, '1') } catch (e) { }
+  $('lSkip')?.addEventListener('click', closeMd);
   const err = e => $('lErr').textContent = AUTH_ERR[e.code] || 'うまくいきませんでした（' + (e.code || e.message) + '）';
   $('gLogin').onclick = async () => { try { await fb.signInWithPopup(auth, new fb.GoogleAuthProvider()); closeMd() } catch (e) { err(e) } };
   $('lf2').onsubmit = async e => { e.preventDefault(); try { await fb.signInWithEmailAndPassword(auth, $('lEmail').value.trim(), $('lPass').value); closeMd() } catch (x) { err(x) } };
@@ -665,8 +668,40 @@ $('expBtn').onclick = () => {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' })); a.download = `loohcs-books_${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 };
 
+/* ---------- admin: usage per person ---------- */
+function usageRows() {
+  const t = today(), map = new Map();
+  const get = (key, base) => map.get(key) || (map.set(key, { key, now: [], late: 0, total: 0, last: '', res: 0, hist: [], ...base }), map.get(key));
+  for (const [uid, u] of Object.entries(users)) get(uid, { name: u.name || '（名前未登録）', email: u.email || '', self: true });
+  for (const l of loans) {
+    const r = l.uid ? get(l.uid, { name: l.name || '（名前未登録）', email: '', self: true }) : get('staff:' + norm(l.name), { name: l.name, email: '係が貸出', self: false });
+    r.total++; r.hist.push(l); if (l.out > r.last) r.last = l.out;
+    if (!l.returned) { r.now.push(l); if (l.due < t) r.late++ }
+  }
+  for (const x of allRes) if (x.state === 'waiting' || x.state === 'ready') { const r = map.get(x.uid); if (r) r.res++ }
+  return [...map.values()];
+}
+let openUser = '';
+function renderUsage() {
+  if (!staff) return;
+  const q = norm($('uq').value), so = $('uSort').value, t = today();
+  let rows = usageRows().filter(r => !q || norm(r.name + ' ' + r.email).includes(q));
+  const by = { now: (a, b) => b.now.length - a.now.length || b.total - a.total, late: (a, b) => b.late - a.late || b.now.length - a.now.length, total: (a, b) => b.total - a.total, name: (a, b) => a.name.localeCompare(b.name, 'ja') }[so];
+  rows.sort((a, b) => by(a, b) || a.name.localeCompare(b.name, 'ja'));
+  const nowAll = rows.reduce((n, r) => n + r.now.length, 0);
+  $('uCount').textContent = `（${rows.length}人・いま${nowAll}冊貸出中）`;
+  $('uTable').innerHTML = rows.length ? rows.map(r => `<tr><td><button type="button" class="linkbtn" data-u="${esc(r.key)}" aria-expanded="${openUser === r.key}" style="font-weight:700;color:inherit">${esc(r.name)}</button></td><td>${esc(r.email)}</td><td><b>${r.now.length}</b>冊</td><td>${r.late ? `<span class="late"><b>${r.late}</b>冊</span>` : '0'}</td><td>${r.total}冊</td><td>${r.res || ''}</td><td>${esc(r.last)}</td></tr>` +
+    (openUser === r.key ? `<tr><td colspan="7" style="background:var(--soft,transparent)"><b>いま借りている本</b><ul class="ol">${r.now.length ? r.now.map(l => `<li class="${l.due < t ? 'late' : ''}"><span>${esc(l.title)} <span class="who">No.${esc(l.code)}</span></span><span class="due">${l.due < t ? '期限切れ ' : ''}${jd(l.due)}まで</span></li>`).join('') : '<li class="who">なし</li>'}</ul><b>これまでの記録</b><ul class="ol">${r.hist.sort((a, b) => b.at - a.at).slice(0, 30).map(l => `<li><span>${esc(l.title)}</span><span class="who">${esc(jd(l.out))}〜${l.returned ? esc(jd(l.returned)) : '貸出中'}</span></li>`).join('') || '<li class="who">なし</li>'}</ul></td></tr>` : '')).join('') : '<tr><td colspan="7" class="who">まだ利用者がいません</td></tr>';
+  const cnt = new Map(); for (const l of loans) { const c = cnt.get(l.bookId) || { title: l.title, n: 0 }; c.n++; cnt.set(l.bookId, c) }
+  const top = [...cnt.values()].sort((a, b) => b.n - a.n).slice(0, 10);
+  $('topBooks').innerHTML = top.length ? top.map(x => `<li><span><b>${esc(x.title)}</b></span><span class="who">${x.n}回</span></li>`).join('') : '<li class="who">まだ記録がありません</li>';
+}
+$('uq').addEventListener('input', renderUsage);
+$('uSort').addEventListener('change', renderUsage);
+$('uTable').addEventListener('click', e => { const k = e.target.closest('[data-u]')?.dataset.u; if (k == null) return; openUser = openUser === k ? '' : k; renderUsage() });
+
 /* ---------- render all ---------- */
-function renderAll() { stats(); genreOptions(); renderShelfMap(); renderFMap(); renderGrid(); if (me) renderMine(); if (staff) { renderRecent(); if (selected) renderSel(); lendSearch(); renderLbList(); drawPreview(); renderAdmin() } }
+function renderAll() { stats(); genreOptions(); renderShelfMap(); renderFMap(); renderGrid(); if (me) renderMine(); if (staff) { renderRecent(); if (selected) renderSel(); lendSearch(); renderLbList(); drawPreview(); renderAdmin(); renderUsage() } }
 
 /* ---------- boot ---------- */
 function clearSubs() { unsub.forEach(f => { try { f() } catch (e) { } }); unsub = [] }
@@ -694,16 +729,18 @@ async function boot() {
       try { const s = await fb.getDoc(fb.doc(fs, 'config', 'staff')); staffEmails = s.exists() ? (s.data().emails || []) : []; staff = verified; admin = verified && (ADMINS.map(x => x.toLowerCase()).includes(em) || !staffEmails.includes(em)) } catch (e) { staff = false; admin = false }
       try { const p = await fb.getDoc(fb.doc(fs, 'users', u.uid)); profile = p.exists() ? p.data() : null } catch (e) { }
       unsub.push(fb.onSnapshot(fb.query(fb.collection(fs, 'loans'), fb.where('uid', '==', u.uid)), s => { myLoans = s.docs.map(d => ({ id: d.id, ...d.data() })); renderMine(); }, () => { }));
-      unsub.push(fb.onSnapshot(fb.collection(fs, 'reservations'), s => { allRes = s.docs.map(d => ({ id: d.id, ...d.data() })); myRes = allRes.filter(r => r.uid === u.uid); renderMine(); if (staff) renderAdmin() }, () => { }));
+      unsub.push(fb.onSnapshot(fb.collection(fs, 'reservations'), s => { allRes = s.docs.map(d => ({ id: d.id, ...d.data() })); myRes = allRes.filter(r => r.uid === u.uid); renderMine(); if (staff) { renderAdmin(); renderUsage() } }, () => { }));
       if (staff) {
-        unsub.push(fb.onSnapshot(fb.collection(fs, 'loans'), s => { loans = s.docs.map(d => ({ id: d.id, ...d.data() })); renderLoans(); if (selected) renderSel() }, () => { }));
-        unsub.push(fb.onSnapshot(fb.collection(fs, 'users'), s => { users = {}; s.docs.forEach(d => users[d.id] = d.data()); renderAdmin() }, () => { }));
+        unsub.push(fb.onSnapshot(fb.collection(fs, 'loans'), s => { loans = s.docs.map(d => ({ id: d.id, ...d.data() })); renderLoans(); renderUsage(); if (selected) renderSel() }, () => { }));
+        unsub.push(fb.onSnapshot(fb.collection(fs, 'users'), s => { users = {}; s.docs.forEach(d => users[d.id] = d.data()); renderAdmin(); renderUsage() }, () => { }));
         unsub.push(fb.onSnapshot(fb.doc(fs, 'config', 'staff'), s => { staffEmails = s.exists() ? (s.data().emails || []) : []; renderAdmin() }, () => { }));
         unsub.push(fb.onSnapshot(fb.doc(fs, 'config', 'labels'), s => { if (s.exists()) applySettings(s.data()) }, () => { }));
       }
       if (!profile?.name) openProfile(true);
     }
     renderAcct(); renderAll(); route();
+    let seen = '1'; try { seen = localStorage.getItem(WELCOME) } catch (e) { }
+    if (!u && !seen && $('ov').hidden) openLogin(true);
   });
 }
 renderAcct();
