@@ -11,7 +11,7 @@
 <meta name="description" content="Loohcs図書：学校の本をさがす・借りる・返す・予約する図書館システム">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@700;800&family=Zen+Kaku+Gothic+New:wght@400;700;900&family=Noto+Sans+JP:wght@500;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=7">
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 </head>
 <body>
@@ -20,14 +20,14 @@
   <div class="wrap hd">
     <div>
       <h1 class="logo"><span class="lt">Loohcs</span><span class="jp">図書</span></h1>
-      <p class="tag">学校の本をさがす・借りる・返す・予約する</p>
+      <p class="tag" data-t="学校の本をさがす・借りる・返す・予約する">学校の本をさがす・借りる・返す・予約する</p>
       <p id="stat">読み込み中…</p>
     </div>
     <div class="shelf" id="shelf" aria-hidden="true"></div>
   </div>
   <nav class="wrap" id="tabs">
-    <a href="#search" data-v="search">本をさがす</a>
-    <a href="#mine" data-v="mine" class="user">マイページ</a>
+    <a href="#search" data-v="search" data-t="本をさがす">本をさがす</a>
+    <a href="#mine" data-v="mine" class="user" data-t="マイページ">マイページ</a>
     <a href="#lend" data-v="lend" class="staff">貸出・返却</a>
     <a href="#add" data-v="add" class="staff">本を登録</a>
     <a href="#labels" data-v="labels" class="staff">ラベル作成</a>
@@ -42,49 +42,49 @@
   <!-- 本をさがす -->
   <section id="v-search">
     <div class="bar">
-      <input id="q" type="search" placeholder="題名・著者・出版社・番号でさがす" aria-label="本をさがす">
+      <input id="q" type="search" placeholder="題名・著者・出版社・番号でさがす" aria-label="本をさがす" data-tp="題名・著者・出版社・番号でさがす" data-ta="本をさがす">
       <select id="fGenre" aria-label="ジャンル"><option value="">すべてのジャンル</option></select>
       <select id="fAvail" aria-label="貸出状況">
-        <option value="">貸出中もふくむ</option>
-        <option value="in">いま借りられる本</option>
-        <option value="out">貸出中の本</option>
+        <option value="" data-t="貸出中もふくむ">貸出中もふくむ</option>
+        <option value="in" data-t="いま借りられる本">いま借りられる本</option>
+        <option value="out" data-t="貸出中の本">貸出中の本</option>
       </select>
     </div>
     <div class="chips" id="chips" role="group" aria-label="ジャンルでさがす"></div>
     <div class="shelfhd">
       <button type="button" class="ghost" id="mapBtn" aria-expanded="false">棚マップで探す</button>
-      <button type="button" class="ghost" id="qrBtn">QRで本をひらく</button>
+      <button type="button" class="ghost" id="qrBtn" data-t="QRで本をひらく">QRで本をひらく</button>
       <span id="shelfPill"></span>
     </div>
     <div class="shelfbox" id="mapBox" hidden>
-      <p>本棚の配置図です。左の A〜E と上の 1〜16 を組み合わせたのが棚番号（例：D-2）。棚を押すと、そこにある本だけが出ます。数字はその棚の冊数です。</p>
+      <p data-t="本棚の配置図です。左の A〜E と上の 1〜16 を組み合わせたのが棚番号（例：D-2）。棚を押すと、そこにある本だけが出ます。数字はその棚の冊数です。">本棚の配置図です。左の A〜E と上の 1〜16 を組み合わせたのが棚番号（例：D-2）。棚を押すと、そこにある本だけが出ます。数字はその棚の冊数です。</p>
       <div class="smapw"><div class="smap" id="smap"></div></div>
     </div>
     <p id="count"></p>
     <div id="grid" class="grid"></div>
-    <button id="more" class="ghost" hidden>もっと見る</button>
+    <button id="more" class="ghost" hidden data-t="もっと見る">もっと見る</button>
   </section>
 
   <!-- マイページ -->
   <section id="v-mine" class="mine" hidden>
     <div class="cols">
       <div class="panel">
-        <h2>借りている本</h2>
+        <h2 data-t="借りている本">借りている本</h2>
         <div id="myLoans"></div>
       </div>
       <div class="panel">
-        <h2>予約している本</h2>
+        <h2 data-t="予約している本">予約している本</h2>
         <div id="myRes"></div>
       </div>
     </div>
     <div class="panel">
-      <h2>わたしの情報</h2>
-      <p class="note" style="margin-top:0">貸出の記録に使います。名前は係の人だけが見られます。</p>
+      <h2 data-t="わたしの情報">わたしの情報</h2>
+      <p class="note" style="margin-top:0" data-t="貸出の記録に使います。名前は係の人だけが見られます。">貸出の記録に使います。名前は係の人だけが見られます。</p>
       <form id="pf" class="fgrid" autocomplete="off">
-        <label>名前 *<input id="pName" required></label>
-        <div class="btns full" style="margin-top:0"><button type="submit" class="acc">保存する</button></div>
+        <label><span data-t="名前 *">名前 *</span><input id="pName" required></label>
+        <div class="btns full" style="margin-top:0"><button type="submit" class="acc" data-t="保存する">保存する</button></div>
       </form>
-      <h2 class="sub">これまでに借りた本</h2>
+      <h2 class="sub" data-t="これまでに借りた本">これまでに借りた本</h2>
       <ul class="ol" id="myHist"></ul>
     </div>
   </section>
@@ -251,17 +251,17 @@
   <div class="frame"><video id="video" playsinline muted></video></div>
   <p id="camMsg">本のQRラベルをわくの中に写してください</p>
   <div class="btns" style="margin:0">
-    <button type="button" class="ghost" id="camPhoto" style="color:#fff;border-color:#555">写真を撮って読む</button>
-    <button type="button" id="camClose" style="background:#fff;color:#000">閉じる</button>
+    <button type="button" class="ghost" id="camPhoto" style="color:#fff;border-color:#555" data-t="写真を撮って読む">写真を撮って読む</button>
+    <button type="button" id="camClose" style="background:#fff;color:#000" data-t="閉じる">閉じる</button>
   </div>
 </div>
 <nav class="bnav" id="bnav" aria-label="メニュー">
-  <a href="#search" data-v="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>さがす</a>
-  <button type="button" id="bQr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg>QRで開く</button>
-  <a href="#mine" data-v="mine" id="bMine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>マイページ</a>
+  <a href="#search" data-v="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><span data-t="さがす">さがす</span></a>
+  <button type="button" id="bQr"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/></svg><span data-t="QRで開く">QRで開く</span></button>
+  <a href="#mine" data-v="mine" id="bMine"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg><span data-t="マイページ">マイページ</span></a>
 </nav>
 <div id="toast" role="status"></div>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 // Loohcs図書（Firebase版）
-import { firebaseConfig, ADMINS, SITE_URL, LOAN_DAYS, HOLD_DAYS } from './config.js?v=5';
+import { firebaseConfig, ADMINS, SITE_URL, LOAN_DAYS, HOLD_DAYS } from './config.js?v=7';
+import { t, lang, setLang, LANGS, fmtDay, applyStatic } from './i18n.js?v=7';
 
 const V = '13.4.0';
 const $ = id => document.getElementById(id);
@@ -8,10 +9,11 @@ const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const today = () => ymd(new Date());
 const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d) };
-const jd = s => { if (!s) return ''; const [, m, d] = s.split('-'); return (+m) + '月' + (+d) + '日' };
+const jd = s => { if (!s) return ''; const [y, m, d] = s.split('-'); return fmtDay(new Date(+y, m - 1, +d)) };
 const norm = s => String(s ?? '').toLowerCase().normalize('NFKC').replace(/[\s\-ー‐]/g, '');
 const ms = t => t?.toMillis ? t.toMillis() : (typeof t === 'number' ? t : 0);
-const jdt = t => { const d = new Date(ms(t)); return (d.getMonth() + 1) + '月' + d.getDate() + '日' };
+const jdt = x => fmtDay(new Date(ms(x)));
+const shelfName = s => { const k = shelfKey(s); return k ? t('棚{k}', { k }) : (s || '') };
 
 /* ---------- genres ---------- */
 const GENRE_TREE = [
@@ -80,21 +82,21 @@ const holdActive = b => b.status === 'hold' && ms(b.holdUntil) > Date.now();
 const isAvail = b => (b.status || 'in') === 'in' || (b.status === 'hold' && !holdActive(b));
 const availFor = b => isAvail(b) || (holdActive(b) && me && b.holdFor === me.uid);
 function status(b) {
-  if (b.status === 'out') return `<span class="st out">貸出中${b.due ? '（' + jd(b.due) + 'まで）' : ''}</span>`;
-  if (holdActive(b)) return me && b.holdFor === me.uid ? `<span class="st hold">あなたの取り置き中（${jdt(b.holdUntil)}まで）</span>` : `<span class="st hold">予約の取り置き中</span>`;
-  return '<span class="st in">借りられます</span>';
+  if (b.status === 'out') return `<span class="st out">${b.due ? t('貸出中（{d}まで）', { d: jd(b.due) }) : t('貸出中')}</span>`;
+  if (holdActive(b)) return me && b.holdFor === me.uid ? `<span class="st hold">${t('あなたの取り置き中（{d}まで）', { d: jdt(b.holdUntil) })}</span>` : `<span class="st hold">${t('予約の取り置き中')}</span>`;
+  return `<span class="st in">${t('借りられます')}</span>`;
 }
 
 /* ---------- search view ---------- */
 function stats() {
   // 全体の数は出さず、ログインした本人の数だけ
-  let h = `<span><strong>${books.length}</strong>蔵書（冊）</span>`;
+  let h = `<span><strong>${books.length}</strong>${t('蔵書（冊）')}</span>`;
   if (me) {
     const t = today(), mine = myLoans.filter(l => !l.returned), late = mine.filter(l => l.due < t).length;
     const rs = myRes.filter(r => r.state === 'waiting' || r.state === 'ready'), ready = rs.filter(r => r.state === 'ready').length;
-    h += `<a href="#mine"><strong>${mine.length}</strong>借りている本</a><a href="#mine" class="${late ? 'bad' : ''}"><strong>${late}</strong>期限切れ</a><a href="#mine" class="${ready ? 'bad' : ''}"><strong>${rs.length}</strong>予約${ready ? '（' + ready + '冊 借りられます）' : ''}</a>`;
-    const msg = [late ? `返却期限を過ぎた本が<b>${late}冊</b>あります。返して、もとの棚に戻してください。` : '', ready ? `予約した本が<b>${ready}冊</b>借りられるようになりました。取り置きの期限までに借りてください。` : ''].filter(Boolean);
-    $('notice').innerHTML = msg.length ? `<a href="#mine" class="notice">${msg.join('<br>')}<span>マイページへ ›</span></a>` : '';
+    h += `<a href="#mine"><strong>${mine.length}</strong>${t('借りている本')}</a><a href="#mine" class="${late ? 'bad' : ''}"><strong>${late}</strong>${t('期限切れ')}</a><a href="#mine" class="${ready ? 'bad' : ''}"><strong>${rs.length}</strong>${t('予約')}${ready ? t('（{n}冊 借りられます）', { n: ready }) : ''}</a>`;
+    const msg = [late ? t('返却期限を過ぎた本が<b>{n}冊</b>あります。返して、もとの棚に戻してください。', { n: late }) : '', ready ? t('予約した本が<b>{n}冊</b>借りられるようになりました。取り置きの期限までに借りてください。', { n: ready }) : ''].filter(Boolean);
+    $('notice').innerHTML = msg.length ? `<a href="#mine" class="notice">${msg.join('<br>')}<span>${t('マイページへ ›')}</span></a>` : '';
   } else $('notice').innerHTML = '';
   $('stat').innerHTML = h;
 }
@@ -105,9 +107,9 @@ function genreOptions() {
   for (const b of books) { const gs = gensOf(b); gs.forEach(inc); new Set(gs.map(x => 'g:' + groupOf(x))).forEach(inc) }
   const n = k => cnt[k] ? `（${cnt[k]}）` : '';
   const cur = $('fGenre').value;
-  $('fGenre').innerHTML = '<option value="">すべてのジャンル</option>' + tree().map(([g, subs]) => `<optgroup label="${esc(g)}"><option value="g:${esc(g)}">${esc(g)}　すべて${n('g:' + g)}</option>${subs.map(x => `<option value="${esc(x)}">${esc(x)}${n(x)}</option>`).join('')}</optgroup>`).join('');
+  $('fGenre').innerHTML = `<option value="">${t('すべてのジャンル')}</option>` + tree().map(([g, subs]) => `<optgroup label="${esc(t(g))}"><option value="g:${esc(g)}">${esc(t(g))} — ${t('すべて')}${n('g:' + g)}</option>${subs.map(x => `<option value="${esc(x)}">${esc(t(x))}${n(x)}</option>`).join('')}</optgroup>`).join('');
   $('fGenre').value = cur; if ($('fGenre').value !== cur) $('fGenre').value = '';
-  $('chips').innerHTML = `<button type="button" data-g="" aria-pressed="${!$('fGenre').value}">すべて</button>` + tree().map(([g]) => `<button type="button" data-g="g:${esc(g)}" aria-pressed="${$('fGenre').value === 'g:' + g}">${esc(g)}${cnt['g:' + g] ? `<span>${cnt['g:' + g]}</span>` : ''}</button>`).join('');
+  $('chips').innerHTML = `<button type="button" data-g="" aria-pressed="${!$('fGenre').value}">${t('すべて')}</button>` + tree().map(([g]) => `<button type="button" data-g="g:${esc(g)}" aria-pressed="${$('fGenre').value === 'g:' + g}">${esc(t(g))}${cnt['g:' + g] ? `<span>${cnt['g:' + g]}</span>` : ''}</button>`).join('');
   renderPick();
 }
 $('chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; $('fGenre').value = b.dataset.g; shown = 60; genreOptions(); renderGrid() });
@@ -124,7 +126,7 @@ function cover(b, cls = 'cv') {
   const ph = b.hasPhoto && photoCache.get(b.id)?.[0];
   if (ph) return `<div class="${cls} pc"><img src="${esc(ph)}" alt="" loading="lazy"></div>`;
   const gs = gensOf(b);
-  return `<div class="${cls}" style="background:${color(b.title)}" data-ph="${b.hasPhoto ? esc(b.id) : ''}">${cls === 'cv' ? `${gs.length ? `<span class="g">${esc(gs[0])}${gs.length > 1 ? ' ほか' + (gs.length - 1) : ''}</span>` : '<span></span>'}<span class="t">${esc(b.title)}</span><span class="a">${esc(b.author)}</span>` : ''}</div>`;
+  return `<div class="${cls}" style="background:${color(b.title)}" data-ph="${b.hasPhoto ? esc(b.id) : ''}">${cls === 'cv' ? `${gs.length ? `<span class="g">${esc(t(gs[0]))}${gs.length > 1 ? ' ' + t('ほか{n}', { n: gs.length - 1 }) : ''}</span>` : '<span></span>'}<span class="t">${esc(b.title)}</span><span class="a">${esc(b.author)}</span>` : ''}</div>`;
 }
 async function loadPhotos(ids) {
   if (!fs) return;
@@ -135,9 +137,9 @@ async function loadPhotos(ids) {
 }
 function renderGrid() {
   const list = filtered();
-  $('count').textContent = books.length ? `${list.length}冊見つかりました` : '';
-  if (!books.length) { $('grid').innerHTML = `<div class="empty">まだ本が登録されていません。</div>`; $('more').hidden = true; return }
-  if (!list.length) { $('grid').innerHTML = '<div class="empty">条件に合う本がありません。ことばを短くしてみてください。</div>'; $('more').hidden = true; return }
+  $('count').textContent = books.length ? t('{n}冊見つかりました', { n: list.length }) : '';
+  if (!books.length) { $('grid').innerHTML = `<div class="empty">${t('まだ本が登録されていません。')}</div>`; $('more').hidden = true; return }
+  if (!list.length) { $('grid').innerHTML = `<div class="empty">${t('条件に合う本がありません。ことばを短くしてみてください。')}</div>`; $('more').hidden = true; return }
   const page = list.slice(0, shown);
   $('grid').innerHTML = page.map(b => `<button class="bk" data-id="${esc(b.id)}">${cover(b)}<span class="ti">${esc(b.title)}</span>${status(b)}</button>`).join('');
   $('more').hidden = list.length <= shown;
@@ -167,9 +169,9 @@ function mapHTML({ counts = {}, active = '', pick = false }) {
 function shelfCounts() { const o = {}; for (const b of books) { const k = shelfKey(b.shelf); if (k) o[k] = (o[k] || 0) + 1 } return o }
 function renderShelfMap() {
   if (!$('mapBox').hidden) $('smap').innerHTML = mapHTML({ counts: shelfCounts(), active: shelfSel, pick: true });
-  $('shelfPill').innerHTML = shelfSel ? `<span class="pill">棚${esc(shelfSel)} の本<button type="button" id="shelfClr" aria-label="棚の絞り込みを外す">外す</button></span>` : '';
+  $('shelfPill').innerHTML = shelfSel ? `<span class="pill">${esc(t('棚{k} の本', { k: shelfSel }))}<button type="button" id="shelfClr" aria-label="${esc(t('外す'))}">${t('外す')}</button></span>` : '';
 }
-$('mapBtn').onclick = () => { const o = $('mapBox').hidden; $('mapBox').hidden = !o; $('mapBtn').setAttribute('aria-expanded', o); $('mapBtn').textContent = o ? '棚マップを閉じる' : '棚マップで探す'; renderShelfMap() };
+$('mapBtn').onclick = () => { const o = $('mapBox').hidden; $('mapBox').hidden = !o; $('mapBtn').setAttribute('aria-expanded', o); $('mapBtn').textContent = o ? t('棚マップを閉じる') : t('棚マップで探す'); renderShelfMap() };
 $('smap').addEventListener('click', e => { const b = e.target.closest('button[data-k]'); if (!b) return; shelfSel = shelfSel === b.dataset.k ? '' : b.dataset.k; shown = 60; renderShelfMap(); renderGrid() });
 $('shelfPill').addEventListener('click', e => { if (e.target.id === 'shelfClr') { shelfSel = ''; renderShelfMap(); renderGrid() } });
 function renderFMap() { if (!$('fMapBox').hidden) $('fsmap').innerHTML = mapHTML({ counts: shelfCounts(), active: shelfKey($('fShelf').value), pick: true }) }
@@ -190,23 +192,23 @@ function queueOf(id) { return allRes.filter(r => r.bookId === id && r.state === 
 function openBook(id) {
   const b = books.find(x => x.id === id); if (!b) return;
   if (b.hasPhoto && !photoCache.has(b.id)) loadPhotos([b.id]).then(() => { if (!$('ov').hidden) openBook(id) });
-  const rows = [['著者', b.author], ['出版社', b.publisher], ['出版年', b.year], ['ジャンル', gensOf(b).join('、')], ['置き場所', b.shelf], ['蔵書番号', b.code]].concat(staff ? [['メモ', b.note]] : []).filter(r => r[1]);
+  const rows = [[t('著者'), b.author], [t('出版社'), b.publisher], [t('出版年'), b.year], [t('ジャンル'), gensOf(b).map(x => t(x)).join(lang === 'en' ? ', ' : '、')], [t('置き場所'), shelfName(b.shelf)], [t('蔵書番号'), b.code]].concat(staff ? [['メモ', b.note]] : []).filter(r => r[1]);
   const sk = shelfKey(b.shelf), photos = photoCache.get(b.id) || [];
   const mine = me && myLoanFor(b.id), res = me && myResFor(b.id), q = queueOf(b.id);
   let act = '';
-  if (!me) act = `<button class="acc" data-a="login">ログインして借りる・予約する</button>`;
-  else if (mine) act = `<button class="acc" data-a="return">返す</button>`;
-  else if (availFor(b)) act = `<button class="acc" data-a="borrow">借りる（${LOAN_DAYS}日間）</button>`;
-  else if (res) act = `<button class="ghost" data-a="unres">予約をやめる</button>`;
-  else if (b.status !== 'out' || b.borrower !== me.uid) act = `<button class="acc" data-a="reserve">予約する${q.length ? `（いま${q.length}人待ち）` : ''}</button>`;
+  if (!me) act = `<button class="acc" data-a="login">${t('ログインして借りる・予約する')}</button>`;
+  else if (mine) act = `<button class="acc" data-a="return">${t('返す')}</button>`;
+  else if (availFor(b)) act = `<button class="acc" data-a="borrow">${t('借りる（{n}日間）', { n: LOAN_DAYS })}</button>`;
+  else if (res) act = `<button class="ghost" data-a="unres">${t('予約をやめる')}</button>`;
+  else if (b.status !== 'out' || b.borrower !== me.uid) act = `<button class="acc" data-a="reserve">${t('予約する')}${q.length ? t('（いま{n}人待ち）', { n: q.length }) : ''}</button>`;
   showMd(`${cover(b)}<div><h3>${esc(b.title)}</h3>${status(b)}
-    ${res ? `<p class="where">${res.state === 'ready' ? 'あなたの予約の本が<b>取り置き中</b>です' : `予約中：<b>${q.findIndex(r => r.uid === me.uid) + 1}番目</b>`}</p>` : ''}
+    ${res ? `<p class="where">${res.state === 'ready' ? t('あなたの予約の本が<b>取り置き中</b>です') : t('予約中：<b>{n}番目</b>', { n: q.findIndex(r => r.uid === me.uid) + 1 })}</p>` : ''}
     <dl>${rows.map(r => `<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl>
-    ${sk ? `<p class="where">この本は <b>棚${esc(sk)}</b> にあります</p><div class="smapw"><div class="smap sm">${mapHTML({ active: sk })}</div></div>` : ''}
+    ${sk ? `<p class="where">${t('この本は <b>{s}</b> にあります', { s: esc(shelfName(sk)) })}</p><div class="smapw"><div class="smap sm">${mapHTML({ active: sk })}</div></div>` : ''}
     ${photos.length > 1 ? `<div class="gal">${photos.map(p => `<img src="${esc(p)}" alt="本の写真">`).join('')}</div>` : ''}
     <div class="btns">${act}
       ${staff ? `<button class="ghost" data-a="lend">係の貸出・返却</button><button class="ghost" data-a="edit">編集</button><button class="danger" data-a="del">削除</button>` : ''}
-      <button class="ghost" data-a="close">閉じる</button>
+      <button class="ghost" data-a="close">${t('閉じる')}</button>
     </div><div id="mdx"></div></div>`);
   $('md').onclick = async e => {
     const a = e.target.dataset.a; if (!a) return;
@@ -230,28 +232,27 @@ function openBook(id) {
 function needProfile() { if (!profile?.name) { openProfile(true); return true } return false }
 /* ---------- やった感の画面 ---------- */
 const recentReturns = new Set();
-const WD = '日月火水木金土';
-const jdw = s => { if (!s) return ''; const d = new Date(s + 'T00:00'); return jd(s) + '（' + WD[d.getDay()] + '）' };
+const jdw = s => { if (!s) return ''; const [y, m, d] = s.split('-'); return fmtDay(new Date(+y, m - 1, +d), true) };
 function celebrate(kind, b, o = {}) {
   b = b || {}; const sk = shelfKey(b.shelf);
   const burst = Array.from({ length: 10 }, (_, i) => `<i style="--a:${i * 36}deg;background:${COLORS[(i * 5) % COLORS.length]}"></i>`).join('');
-  const where = sk ? `<div class="putback"><p class="pb1">${kind === 'return' ? '本を<b>もとの場所</b>に戻してください' : '読み終わったら、ここに戻してね'}</p><p class="pb2">棚<b>${esc(sk)}</b></p><div class="smapw"><div class="smap sm">${mapHTML({ active: sk })}</div></div></div>`
-    : `<div class="putback"><p class="pb1">${kind === 'return' ? '本を<b>もとの場所</b>に戻してください' : '読み終わったら、もとの場所に戻してね'}</p>${b.shelf ? `<p class="pb2">${esc(b.shelf)}</p>` : ''}</div>`;
+  const where = sk ? `<div class="putback"><p class="pb1">${kind === 'return' ? t('本を<b>もとの場所</b>に戻してください') : t('読み終わったら、ここに戻してね')}</p><p class="pb2">${esc(t('棚{k}', { k: '' }).trim())}<b>${esc(sk)}</b></p><div class="smapw"><div class="smap sm">${mapHTML({ active: sk })}</div></div></div>`
+    : `<div class="putback"><p class="pb1">${kind === 'return' ? t('本を<b>もとの場所</b>に戻してください') : t('読み終わったら、もとの場所に戻してね')}</p>${b.shelf ? `<p class="pb2">${esc(b.shelf)}</p>` : ''}</div>`;
   const head = kind === 'borrow'
-    ? `<div class="stamp"><div class="burst">${burst}</div><span>借りました</span></div><h3>${esc(b.title || '')}</h3>
-       <p class="duebig">返却期限<b>${esc(jdw(o.due))}</b></p>
-       <p class="note">返すときは、このサイトの「マイページ」か本のページで<b>「返す」</b>を押してから、棚に戻してください。</p>`
-    : `<div class="stamp ret"><div class="burst">${burst}</div><span>返却済み</span></div><h3>${esc(b.title || '')}</h3>
-       ${o.next ? '<p class="note"><b>この本は予約している人がいます。</b>棚に戻すと、その人が借りに来ます。</p>' : ''}`;
+    ? `<div class="stamp"><div class="burst">${burst}</div><span>${t('借りました')}</span></div><h3>${esc(b.title || '')}</h3>
+       <p class="duebig">${t('返却期限')}<b>${esc(jdw(o.due))}</b></p>
+       <p class="note">${t('返すときは、このサイトの「マイページ」か本のページで<b>「返す」</b>を押してから、棚に戻してください。')}</p>`
+    : `<div class="stamp ret"><div class="burst">${burst}</div><span>${t('返却済み')}</span></div><h3>${esc(b.title || '')}</h3>
+       ${o.next ? `<p class="note">${t('<b>この本は予約している人がいます。</b>棚に戻すと、その人が借りに来ます。')}</p>` : ''}`;
   showMd(`<div class="done">${head}${kind === 'return' ? where : ''}
-    <div class="btns">${kind === 'return' ? `<button class="acc" data-c="placed">棚に戻しました</button>` : `<button class="acc" data-c="mine">マイページを見る</button>`}<button class="ghost" data-c="close">閉じる</button></div>
+    <div class="btns">${kind === 'return' ? `<button class="acc" data-c="placed">${t('棚に戻しました')}</button>` : `<button class="acc" data-c="mine">${t('マイページを見る')}</button>`}<button class="ghost" data-c="close">${t('閉じる')}</button></div>
     ${kind === 'borrow' ? where : ''}</div>`, 'cele');
   try { navigator.vibrate?.(kind === 'borrow' ? [30, 40, 30] : 40) } catch (e) { }
   $('md').onclick = e => {
     const c = e.target.dataset.c; if (!c) return;
     closeMd();
     if (c === 'mine') location.hash = '#mine';
-    if (c === 'placed') toast('ありがとう！またどうぞ');
+    if (c === 'placed') toast(t('ありがとう！またどうぞ'));
   };
 }
 async function borrow(id) {
@@ -269,7 +270,7 @@ async function borrow(id) {
     const r = myResFor(id); if (r) await fb.updateDoc(fb.doc(fs, 'reservations', r.id), { state: 'done' }).catch(() => { });
     celebrate('borrow', books.find(x => x.id === id), { due });
     return true;
-  } catch (e) { toast(e.message === 'taken' ? 'ほかの人が先に借りたか、取り置き中です' : '借りられませんでした'); return false }
+  } catch (e) { toast(e.message === 'taken' ? t('ほかの人が先に借りたか、取り置き中です') : t('借りられませんでした')); return false }
 }
 async function nextReserver(bookId) {
   const s = await fb.getDocs(fb.query(fb.collection(fs, 'reservations'), fb.where('bookId', '==', bookId)));
@@ -289,14 +290,14 @@ async function giveBack(id, loanOverride) {
     if (loanOverride) toast(next ? '返却しました。予約している人のための取り置きになります' : '返却しました');
     else { recentReturns.add(id); celebrate('return', books.find(x => x.id === id), { next: !!next }) }
     return true;
-  } catch (e) { toast('返却できませんでした'); return false }
+  } catch (e) { toast(t('返却できませんでした')); return false }
 }
 async function reserve(id) {
   if (!me || needProfile()) return;
-  if (myResFor(id)) { toast('もう予約しています'); return }
+  if (myResFor(id)) { toast(t('もう予約しています')); return }
   const b = books.find(x => x.id === id);
-  try { await fb.addDoc(fb.collection(fs, 'reservations'), { bookId: id, title: b?.title || '', uid: me.uid, at: Date.now(), state: 'waiting', readyUntil: EPOCH() }); toast('予約しました。順番が来たらマイページに出ます') }
-  catch (e) { toast('予約できませんでした') }
+  try { await fb.addDoc(fb.collection(fs, 'reservations'), { bookId: id, title: b?.title || '', uid: me.uid, at: Date.now(), state: 'waiting', readyUntil: EPOCH() }); toast(t('予約しました。順番が来たらマイページに出ます')) }
+  catch (e) { toast(t('予約できませんでした')) }
 }
 async function cancelRes(r) {
   if (!r) return;
@@ -310,20 +311,20 @@ async function cancelRes(r) {
         if (next) await fb.updateDoc(fb.doc(fs, 'reservations', next.id), { state: 'ready', readyUntil: until });
       }
     }
-    toast('予約をやめました');
-  } catch (e) { toast('予約をやめられませんでした') }
+    toast(t('予約をやめました'));
+  } catch (e) { toast(t('予約をやめられませんでした')) }
 }
 
 /* ---------- my page ---------- */
 function renderMine() {
   stats(); if (!me) return;
-  const t = today(), open = myLoans.filter(l => !l.returned || (l.returned === t && recentReturns.has(l.bookId))).sort((a, b) => !!a.returned - !!b.returned || a.due.localeCompare(b.due));
-  $('myLoans').innerHTML = open.length ? open.map(l => { const b = books.find(x => x.id === l.bookId) || { title: l.title }; if (l.returned) return `<div class="bookrow gone">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small><span class="badge ok">返却済み</span> ${b.shelf ? esc(b.shelf) + ' に戻してね' : 'もとの場所に戻してね'}</small></div></div>`;
-    return `<div class="bookrow">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small class="${l.due < t ? 'late' : ''}">${l.due < t ? '期限切れ・' : ''}${jdw(l.due)}までに返してね${b.shelf ? '　·　' + esc(b.shelf) : ''}</small></div><button class="acc" data-ret="${esc(l.bookId)}">返す</button></div>` }).join('') : '<p class="note">いま借りている本はありません</p>';
+  const td = today(), open = myLoans.filter(l => !l.returned || (l.returned === td && recentReturns.has(l.bookId))).sort((a, b) => !!a.returned - !!b.returned || a.due.localeCompare(b.due));
+  $('myLoans').innerHTML = open.length ? open.map(l => { const b = books.find(x => x.id === l.bookId) || { title: l.title }; if (l.returned) return `<div class="bookrow gone">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small><span class="badge ok">${t('返却済み')}</span> ${b.shelf ? esc(t('{s} に戻してね', { s: shelfName(b.shelf) })) : t('もとの場所に戻してね')}</small></div></div>`;
+    return `<div class="bookrow">${cover(b, 'mini')}<div class="info"><b>${esc(l.title)}</b><small class="${l.due < td ? 'late' : ''}">${l.due < td ? t('期限切れ・') : ''}${t('{d}までに返してね', { d: jdw(l.due) })}${b.shelf ? '　·　' + esc(shelfName(b.shelf)) : ''}</small></div><button class="acc" data-ret="${esc(l.bookId)}">${t('返す')}</button></div>` }).join('') : `<p class="note">${t('いま借りている本はありません')}</p>`;
   const rs = myRes.filter(r => r.state === 'waiting' || r.state === 'ready');
-  $('myRes').innerHTML = rs.length ? rs.map(r => { const pos = queueOf(r.bookId).findIndex(x => x.id === r.id) + 1; const b = books.find(x => x.id === r.bookId) || { title: r.title }; return `<div class="bookrow">${cover(b, 'mini')}<div class="info"><b>${esc(r.title)}</b><small>${r.state === 'ready' ? `<span class="badge">借りられます</span> ${jdt(r.readyUntil)}まで取り置き中` : `${pos || '?'}番目に待っています`}</small></div>${r.state === 'ready' ? `<button class="acc" data-bor="${esc(r.bookId)}">借りる</button>` : ''}<button class="ghost" data-cres="${esc(r.id)}">やめる</button></div>` }).join('') : '<p class="note">予約している本はありません。貸出中の本は、本のページから予約できます。</p>';
+  $('myRes').innerHTML = rs.length ? rs.map(r => { const pos = queueOf(r.bookId).findIndex(x => x.id === r.id) + 1; const b = books.find(x => x.id === r.bookId) || { title: r.title }; return `<div class="bookrow">${cover(b, 'mini')}<div class="info"><b>${esc(r.title)}</b><small>${r.state === 'ready' ? `<span class="badge">${t('借りられます')}</span> ${t('{d}まで取り置き中', { d: jdt(r.readyUntil) })}` : t('{n}番目に待っています', { n: pos || '?' })}</small></div>${r.state === 'ready' ? `<button class="acc" data-bor="${esc(r.bookId)}">${t('借りる')}</button>` : ''}<button class="ghost" data-cres="${esc(r.id)}">${t('やめる')}</button></div>` }).join('') : `<p class="note">${t('予約している本はありません。貸出中の本は、本のページから予約できます。')}</p>`;
   const h = myLoans.filter(l => l.returned).sort((a, b) => b.at - a.at).slice(0, 50);
-  $('myHist').innerHTML = h.length ? h.map(l => `<li><span><b>${esc(l.title)}</b> <span class="badge ok">返却済み</span></span><span class="who">${esc(jd(l.out))}〜${esc(jd(l.returned))}</span></li>`).join('') : '<li class="who">まだありません</li>';
+  $('myHist').innerHTML = h.length ? h.map(l => `<li><span><b>${esc(l.title)}</b> <span class="badge ok">${t('返却済み')}</span></span><span class="who">${esc(jd(l.out))} – ${esc(jd(l.returned))}</span></li>`).join('') : `<li class="who">${t('まだありません')}</li>`;
 }
 $('v-mine').addEventListener('click', async e => {
   const d = e.target.dataset;
@@ -333,14 +334,14 @@ $('v-mine').addEventListener('click', async e => {
 });
 $('pf').addEventListener('submit', async e => { e.preventDefault(); await saveProfile($('pName').value) });
 async function saveProfile(name, klass = '') {
-  name = name.trim(); if (!name) { toast('名前を入れてください'); return false }
-  try { await fb.setDoc(fb.doc(fs, 'users', me.uid), { name, klass, email: me.email || '' }, { merge: true }); profile = { name, klass }; toast('保存しました'); renderAcct(); return true }
-  catch (e) { toast('保存できませんでした'); return false }
+  name = name.trim(); if (!name) { toast(t('名前を入れてください')); return false }
+  try { await fb.setDoc(fb.doc(fs, 'users', me.uid), { name, klass, email: me.email || '' }, { merge: true }); profile = { name, klass }; toast(t('保存しました')); renderAcct(); return true }
+  catch (e) { toast(t('保存できませんでした')); return false }
 }
 function openProfile(required) {
-  showMd(`<h3>${required ? 'はじめに名前を教えてください' : 'わたしの情報'}</h3><p class="note" style="margin-top:0">貸出の記録に使います。名前は係の人だけが見られます。</p>
-    <form id="pf2" class="fgrid" autocomplete="off"><label>名前 *<input id="p2Name" required value="${esc(profile?.name || '')}"></label>
-    <div class="btns" style="margin-top:4px"><button class="acc" type="submit">保存する</button>${required ? '' : '<button type="button" class="ghost" id="p2x">閉じる</button>'}</div></form>`, 'form');
+  showMd(`<h3>${required ? t('はじめに名前を教えてください') : t('わたしの情報')}</h3><p class="note" style="margin-top:0">${t('貸出の記録に使います。名前は係の人だけが見られます。')}</p>
+    <form id="pf2" class="fgrid" autocomplete="off"><label>${t('名前 *')}<input id="p2Name" required value="${esc(profile?.name || '')}"></label>
+    <div class="btns" style="margin-top:4px"><button class="acc" type="submit">${t('保存する')}</button>${required ? '' : `<button type="button" class="ghost" id="p2x">${t('閉じる')}</button>`}</div></form>`, 'form');
   if (required) $('md').dataset.lock = '1';
   $('pf2').onsubmit = async e => { e.preventDefault(); if (await saveProfile($('p2Name').value)) closeMd() };
   $('p2x')?.addEventListener('click', closeMd);
@@ -348,7 +349,9 @@ function openProfile(required) {
 
 /* ---------- auth UI ---------- */
 function renderAcct() {
-  $('acct').innerHTML = me ? `<span class="who">${esc(profile?.name || me.displayName || me.email || '')}${staff ? '（係）' : ''}</span><button type="button" class="ghost" id="logoutBtn">ログアウト</button>` : `<button type="button" id="loginBtn">ログイン</button>`;
+  $('acct').innerHTML = `<label class="langsel"><span class="sr">${t('ことば')}</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/></svg><select id="langSel" aria-label="${esc(t('ことば'))}">${LANGS.map(([k, n]) => `<option value="${k}"${k === lang ? ' selected' : ''}>${n}</option>`).join('')}</select></label>` +
+    (me ? `<span class="who">${esc(profile?.name || me.displayName || me.email || '')}${staff ? t('（係）') : ''}</span><button type="button" class="ghost" id="logoutBtn">${t('ログアウト')}</button>` : `<button type="button" id="loginBtn">${t('ログイン')}</button>`);
+  $('langSel').onchange = e => changeLang(e.target.value);
   $('loginBtn')?.addEventListener('click', openLogin);
   $('logoutBtn')?.addEventListener('click', () => fb.signOut(auth));
   document.body.classList.toggle('isUser', !!me);
@@ -359,26 +362,26 @@ const AUTH_ERR = { 'auth/invalid-credential': 'メールアドレスかパスワ
 const WELCOME = 'loohcs-welcomed';
 function openLogin(welcome) {
   if (!auth) { toast('準備中です（Firebase の設定がまだです）'); return }
-  showMd(`${welcome ? `<p class="hello"><span class="lt">Loohcs</span><span class="jp">図書</span>へようこそ</p><p class="lead">Loohcs生で本を借りたい方は、ログインして貸し借りをしてください。<br><small>本をさがすだけなら、ログインしなくても使えます。</small></p>` : ''}<h3>ログイン</h3>
-    <button type="button" class="gbtn" id="gLogin">Googleでログイン</button>
-    <div class="or">または メールアドレスで</div>
+  showMd(`${welcome ? `<p class="hello">${t('{logo}へようこそ', { logo: '<span class="lt">Loohcs</span><span class="jp">図書</span>' })}</p><p class="lead">${t('Loohcs生で本を借りたい方は、ログインして貸し借りをしてください。')}<br><small>${t('本をさがすだけなら、ログインしなくても使えます。')}</small></p>` : ''}<h3>${t('ログイン')}</h3>
+    <button type="button" class="gbtn" id="gLogin">${t('Googleでログイン')}</button>
+    <div class="or">${t('または メールアドレスで')}</div>
     <form id="lf2" class="fgrid" autocomplete="on">
-      <label>メールアドレス<input id="lEmail" type="email" autocomplete="email" required></label>
-      <label>パスワード <small>6文字以上</small><input id="lPass" type="password" autocomplete="current-password" required minlength="6"></label>
-      <div class="btns" style="margin-top:4px"><button class="acc" type="submit">ログイン</button><button type="button" class="ghost" id="lSignup">新しく登録する</button></div>
+      <label>${t('メールアドレス')}<input id="lEmail" type="email" autocomplete="email" required></label>
+      <label>${t('パスワード')} <small>${t('6文字以上')}</small><input id="lPass" type="password" autocomplete="current-password" required minlength="6"></label>
+      <div class="btns" style="margin-top:4px"><button class="acc" type="submit">${t('ログイン')}</button><button type="button" class="ghost" id="lSignup">${t('新しく登録する')}</button></div>
     </form>
-    <button type="button" class="linkbtn" id="lReset">パスワードを忘れた</button>
-    <p class="err" id="lErr"></p>${welcome ? '<button type="button" class="ghost" id="lSkip" style="width:100%;margin-top:6px">ログインせずに本を見る</button>' : ''}`, 'form');
+    <button type="button" class="linkbtn" id="lReset">${t('パスワードを忘れた')}</button>
+    <p class="err" id="lErr"></p>${welcome ? `<button type="button" class="ghost" id="lSkip" style="width:100%;margin-top:6px">${t('ログインせずに本を見る')}</button>` : ''}`, 'form');
   try { localStorage.setItem(WELCOME, '1') } catch (e) { }
   $('lSkip')?.addEventListener('click', closeMd);
-  const err = e => $('lErr').textContent = AUTH_ERR[e.code] || 'うまくいきませんでした（' + (e.code || e.message) + '）';
+  const err = e => $('lErr').textContent = AUTH_ERR[e.code] ? t(AUTH_ERR[e.code]) : t('うまくいきませんでした（{c}）', { c: e.code || e.message });
   $('gLogin').onclick = async () => { try { await fb.signInWithPopup(auth, new fb.GoogleAuthProvider()); closeMd() } catch (e) { err(e) } };
   $('lf2').onsubmit = async e => { e.preventDefault(); try { await fb.signInWithEmailAndPassword(auth, $('lEmail').value.trim(), $('lPass').value); closeMd() } catch (x) { err(x) } };
   $('lSignup').onclick = async () => {
     if (!$('lf2').reportValidity()) return;
-    try { const c = await fb.createUserWithEmailAndPassword(auth, $('lEmail').value.trim(), $('lPass').value); fb.sendEmailVerification(c.user).catch(() => { }); closeMd(); toast('登録しました。確認のメールが届きます') } catch (x) { err(x) }
+    try { const c = await fb.createUserWithEmailAndPassword(auth, $('lEmail').value.trim(), $('lPass').value); fb.sendEmailVerification(c.user).catch(() => { }); closeMd(); toast(t('登録しました。確認のメールが届きます')) } catch (x) { err(x) }
   };
-  $('lReset').onclick = async () => { const em = $('lEmail').value.trim(); if (!em) { $('lErr').textContent = '上にメールアドレスを入れてから押してください'; return } try { await fb.sendPasswordResetEmail(auth, em); $('lErr').textContent = 'パスワードを決め直すメールを送りました' } catch (x) { err(x) } };
+  $('lReset').onclick = async () => { const em = $('lEmail').value.trim(); if (!em) { $('lErr').textContent = t('上にメールアドレスを入れてから押してください'); return } try { await fb.sendPasswordResetEmail(auth, em); $('lErr').textContent = t('パスワードを決め直すメールを送りました') } catch (x) { err(x) } };
 }
 
 /* ---------- staff: lend / return ---------- */
@@ -513,10 +516,10 @@ function onScanned(text) {
   const code = codeFromScan(text); closeCam();
   if (scanTarget === 'lq') { $('lq').value = code; $('lq').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })); return }
   const b = books.find(x => x.code === code);
-  if (b) openBook(b.id); else toast('その番号の本は見つかりませんでした（' + code + '）');
+  if (b) openBook(b.id); else toast(t('その番号の本は見つかりませんでした（{c}）', { c: code }));
 }
 async function openCam(target) {
-  scanTarget = target; $('camBox').hidden = false; $('camMsg').textContent = '本のQRラベルをわくの中に写してください';
+  scanTarget = target; $('camBox').hidden = false; $('camMsg').textContent = t('本のQRラベルをわくの中に写してください');
   try {
     camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
     const v = $('video'); v.srcObject = camStream; await v.play();
@@ -528,7 +531,7 @@ async function openCam(target) {
       await loadZX(); zxReader = new ZXing.BrowserQRCodeReader();
       zxReader.decodeFromVideoElementContinuously(v, (res) => { if (res) onScanned(res.getText()) });
     }
-  } catch (e) { $('camMsg').textContent = 'カメラを使えませんでした。「写真を撮って読む」をためしてください' }
+  } catch (e) { $('camMsg').textContent = t('カメラを使えませんでした。「写真を撮って読む」をためしてください') }
 }
 function closeCam() { clearTimeout(camLoop); try { zxReader?.reset() } catch (e) { } zxReader = null; camStream?.getTracks().forEach(t => t.stop()); camStream = null; $('camBox').hidden = true }
 $('camClose').onclick = closeCam;
@@ -549,7 +552,7 @@ async function readCodes(file) {
     try { return [(await new ZXing.BrowserQRCodeReader().decodeFromImageElement(im)).getText()] } catch (e) { return [] }
   } finally { URL.revokeObjectURL(url) }
 }
-$('cam').addEventListener('change', async () => { const f = $('cam').files[0]; if (!f) return; toast('読み取っています…'); let c = []; try { c = await readCodes(f) } catch (e) { } if (c[0]) onScanned(c[0]); else toast('読み取れませんでした。QRラベルを大きく、明るく撮ってください') });
+$('cam').addEventListener('change', async () => { const f = $('cam').files[0]; if (!f) return; toast(t('読み取っています…')); let c = []; try { c = await readCodes(f) } catch (e) { } if (c[0]) onScanned(c[0]); else toast(t('読み取れませんでした。QRラベルを大きく、明るく撮ってください')) });
 
 /* ---------- labels ---------- */
 const SHEETS = [
@@ -738,6 +741,16 @@ function renderUsage() {
 $('uq').addEventListener('input', renderUsage);
 $('uSort').addEventListener('change', renderUsage);
 $('uTable').addEventListener('click', e => { const k = e.target.closest('[data-u]')?.dataset.u; if (k == null) return; openUser = openUser === k ? '' : k; renderUsage() });
+
+/* ---------- ことばの切り替え ---------- */
+function changeLang(l) {
+  setLang(l); applyStatic();
+  $('mapBtn').textContent = $('mapBox').hidden ? t('棚マップで探す') : t('棚マップを閉じる');
+  const wasOpen = !$('ov').hidden && !$('md').dataset.lock; if (wasOpen) closeMd();
+  renderAcct(); renderAll();
+}
+applyStatic();
+$('mapBtn').textContent = t('棚マップで探す');
 
 /* ---------- render all ---------- */
 function renderAll() { stats(); genreOptions(); renderShelfMap(); renderFMap(); renderGrid(); if (me) renderMine(); if (staff) { renderRecent(); if (selected) renderSel(); lendSearch(); renderLbList(); drawPreview(); renderAdmin(); renderUsage() } }
