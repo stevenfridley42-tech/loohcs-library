@@ -1,6 +1,6 @@
 // Loohcs図書（Firebase版）
-import { firebaseConfig, ADMINS, SITE_URL, LOAN_DAYS, HOLD_DAYS } from './config.js?v=7';
-import { t, lang, setLang, LANGS, fmtDay, applyStatic } from './i18n.js?v=7';
+import { firebaseConfig, ADMINS, SITE_URL, LOAN_DAYS, HOLD_DAYS } from './config.js?v=8';
+import { t, lang, setLang, LANGS, fmtDay, applyStatic } from './i18n.js?v=8';
 
 const V = '13.4.0';
 const $ = id => document.getElementById(id);
@@ -705,6 +705,34 @@ async function importCatalog(c) {
     $('impNote').textContent = `${add.length}冊を取り込みました（${list.length - add.length}冊は同じ番号があったのでとばしました）`;
   }
 }
+// 写真から読み取った本（new-books.json）。src が1冊ごとの目印なので、何回押しても増えない。
+// 棚番号があとから届いたら、まだ棚が空の本にだけ入れる。
+function planPhotoBooks(list, have) {
+  const byId = new Map(have.map(b => [b.id, b])), nums = have.map(b => parseInt(b.code, 10)).filter(n => !isNaN(n));
+  let n = nums.length ? Math.max(...nums) : 0; const add = [], shelf = [], seen = new Set();
+  for (const b of list) {
+    if (!b?.src || !b.title) continue;
+    const id = 'photo-' + b.src; if (seen.has(id)) continue; seen.add(id);
+    const old = byId.get(id);
+    if (!old) add.push({ id, b, code: String(++n).padStart(6, '0') });
+    else if (b.shelf && !old.shelf) shelf.push({ id, shelf: String(b.shelf) });
+  }
+  return { add, shelf };
+}
+$('impPhoto').onclick = async () => {
+  const btn = $('impPhoto'), note = $('impPhotoNote'); btn.disabled = true; note.textContent = '確かめています…';
+  try {
+    const list = (await (await fetch('new-books.json?t=' + Date.now(), { cache: 'no-store' })).json()).books || [];
+    const { add, shelf } = planPhotoBooks(list, books);
+    const ops = [
+      ...add.map(({ id, b, code }, i) => bt => bt.set(fb.doc(fs, 'books', id), { title: String(b.title), author: String(b.author || ''), publisher: String(b.publisher || ''), genres: (b.genres || []).map(String), shelf: String(b.shelf || ''), year: String(b.year || ''), code, note: '', status: 'in', due: '', borrower: '', holdFor: '', holdUntil: EPOCH(), hasPhoto: false, labeled: false, addedAt: Date.now() + i })),
+      ...shelf.map(x => bt => bt.update(fb.doc(fs, 'books', x.id), { shelf: x.shelf }))
+    ];
+    for (let i = 0; i < ops.length; i += 400) { const bt = fb.writeBatch(fs); ops.slice(i, i + 400).forEach(f => f(bt)); await bt.commit() }
+    note.textContent = !ops.length ? '新しく入れる本はありません。' : [add.length ? `${add.length}冊を追加しました（蔵書番号 ${add[0].code}〜${add[add.length - 1].code}）` : '', shelf.length ? `${shelf.length}冊に棚番号を入れました` : ''].filter(Boolean).join('。');
+  } catch (e) { note.textContent = '取り込めませんでした：' + (e.message || e) }
+  btn.disabled = false;
+};
 $('expBtn').onclick = () => {
   const out = { updated: today(), books: lbBooks().map(b => ({ code: b.code, title: b.title, author: b.author || '', publisher: b.publisher || '', genres: gensOf(b), shelf: b.shelf || '', year: b.year || '', note: b.note || '' })) };
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' })); a.download = `loohcs-books_${today()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
